@@ -1,0 +1,11 @@
+PC-14511 VERIFICATION PASSED
+data_files=13 orig_solve_sha256=632c9f72a5ac9ec6 shards=8/8 final=true non_finite=0
+max_dE/E0=9.303e-13 max_|<Sx>|=3.985e-17 max_hist_miss=0.000e+00 max_k>pi=0.000e+00
+R*^2*(1+alpha)^2 invariance rel_diffs: pair_0_1=-0.0129, pair_2_3=-0.0293, pair_4_5=+0.0073, pair_6_7=-0.0060
+S_post/int(K^2 dtau): mean=0.0699 max_rel_dev=0.1615
+dln(K^2)/dln(vw) [a=0.055]: exact_1D=+4.074 sph1d_NR37=-0.165 sph1d_NR800=+4.162 3D_Nb57=-1.140 3D_Nb135=-1.070
+shape cos(alpha, tau/R*): [1.8,10]=+0.9629 [1.8,40]=+0.9364 | full=+0.8365
+shape cos(vw, 1/R*): [1.8,10]=-0.0625 [1.8,40]=-0.9745 | cond_unit([1.8,10])=9.51 cond_unit([1.8,40])=12.76
+LISA (ln f_p, ln Omega_p) map rank=2 (exact 2D nullspace)
+diff_nyq vw=0.54/0.65: dFULL=-1.05e-11/-1.58e-11 max_bin_LL(k<pi)=0.260/0.238 dfTv=-2.32e-04/-3.58e-04
+tamper_tests_failed_closed=7/7 (energy_drift_1e-7, gw_full_hist_mismatch_2pct, rstar2_scaling_break_25pct, tt_vorticity_bound_exceeded, crn_bubble_identity_broken, sph1d_nr800_exact1d_mismatch, summary_cosine_tamper)
