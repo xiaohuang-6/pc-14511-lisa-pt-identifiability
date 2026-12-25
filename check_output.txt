@@ -3,11 +3,12 @@ data_files=13 orig_solve_sha256=632c9f72a5ac9ec6 shards=8/8 final=true non_finit
 max_dE/E0=9.303e-13 max_|<Sx>|=3.985e-17 max_hist_miss=0.000e+00 max_k>pi=0.000e+00
 R*^2*(1+alpha)^2 invariance rel_diffs: pair_0_1=-0.0129, pair_2_3=-0.0293, pair_4_5=+0.0073, pair_6_7=-0.0060
 S_post/int(K^2 dtau): mean=0.0699 max_rel_dev=0.1615
-dln(K^2)/dln(vw) [a=0.055]: exact_1D=+4.074 sph1d_NR37=-0.165 sph1d_NR800=+4.162 3D_Nb57=-1.140 3D_Nb135=-1.070
+exact_1D [vw=0.65]: a=0.055 K=0.020739 (raref=3.68%) dlnK2/dlnvw=+4.478 | a=0.075 K=0.031289 (raref=2.38%) dlnK2/dlnvw=+3.956 | max_ode_step_rel=8.51e-12
+dln(K^2)/dln(vw) [a=0.055]: exact_1D=+4.478 sph1d_NR37=-0.165 sph1d_NR800=+4.162 3D_Nb57=-1.140 3D_Nb135=-1.070
 sph1d decoupled [a=0.055]: R/d=37 (NR=37,148,592)=-0.165,+1.673,+2.083 | NR=37 d=0.1 -> -0.046
 band [1.8,10] shells: Nb57=5 Nb135=7 | avg shape cos(alpha,tau/R*)=+0.9629 (corners=+0.55,+0.88,+0.76,+0.93)
 shape cos(vw, 1/R*): [1.8,10] avg=-0.0625 (a055 Nb57/135 vs global=+0.41/-0.55) [1.8,40]=-0.9745 | full_40_at=+0.8365
 cond_unit([1.8,10])=9.51 cond_unit([1.8,40])=12.76 (1 seed/Nb; [1.8,10] not resolved for vw)
 LISA (ln f_p, ln Omega_p) map rank=2 (exact 2D nullspace)
 diff_nyq vw=0.54/0.65: dFULL=-1.05e-11/-1.58e-11 max_bin_LL(k<pi)=0.260/0.238 dfTv=-2.32e-04/-3.58e-04
-tamper_tests_failed_closed=7/7 (energy_drift_1e-7, gw_full_hist_mismatch_2pct, rstar2_scaling_break_25pct, tt_vorticity_bound_exceeded, crn_bubble_identity_broken, sph1d_nr800_exact1d_mismatch, summary_cosine_tamper)
+tamper_tests_failed_closed=9/9 (energy_drift_1e-7, gw_full_hist_mismatch_2pct, rstar2_scaling_break_25pct, tt_vorticity_bound_exceeded, crn_bubble_identity_broken, sph1d_nr800_exact1d_mismatch, summary_cosine_tamper, rarefaction_ke_dropped, nr200_d005_criterion_rejected)

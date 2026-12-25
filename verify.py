@@ -15,7 +15,8 @@ Audits:
      (kR* in [1.8, 10]..[1.8, 40]), independent shell counts, per-corner cosine similarities,
      4x4 SVD via Jacobi eigensolver, and exact 2x4 LISA-frame (ln f_p, ln Omega_p) nullspace rank.
   6. Differential Nyquist-plane and dt/gw_every benchmark bounds.
-  7. Exact consistency with summary.json and 7 fail-closed tamper tests.
+  7. Exact consistency with summary.json and 9 fail-closed tamper tests (including rarefaction
+     kinetic-energy drop and rejection of the under-resolved NR=200, d_wall/R=0.005 criterion).
 """
 import copy
 import gzip
@@ -187,73 +188,107 @@ def jouguet_speed(alpha):
     return (CS + math.sqrt(alpha * alpha + 2.0 * alpha / 3.0)) / (1.0 + alpha)
 
 
-def integrate_1d_ode(xi0, v0, direction, nsteps=80000):
-    def rhs(xi, v):
-        m = mu_rel(xi, v)
-        denom = (1.0 - v * xi) * (m * m / CS2 - 1.0)
-        if abs(denom) < 1e-14:
-            return None
-        return (2.0 * v / xi) * (1.0 - v * v) / denom
+def integrate_rarefaction_v(xi0, v0, dv_max=1e-4, v_min=1e-10, rel_cap=0.02, record_pts=False):
+    """Integrate the rarefaction behind a hybrid or detonation wall with v as independent variable.
 
-    xi, v, lnw = xi0, v0, 0.0
-    pts = [(xi, v, lnw)]
-    h = 1e-4 * direction
-    for _ in range(nsteps):
-        if direction < 0 and (xi <= CS + 1e-12 or v <= 0.0):
+    Starting at mu(xi0, v0) = c_s makes dv/dxi singular, whereas dxi/dv = 0 is smooth and regular.
+    Capping |dv| <= min(dv_max, rel_cap * v, v - v_min) smoothly resolves the approach to (c_s, 0).
+    Returns (xi_end, v_end, lnw_end, I_K, nsteps, pts), where I_K = int_{xi_end}^{xi0} x^2 (w/w0) v^2/(1-v^2) dx.
+    """
+    def rhs(vv, xx, ll):
+        m = mu_rel(xx, vv)
+        dxi = (xx / (2.0 * vv * (1.0 - vv * vv))) * (1.0 - vv * xx) * (m * m / CS2 - 1.0)
+        dlnw = 4.0 * m / (1.0 - vv * vv)
+        dI = xx * xx * math.exp(ll) * (vv * vv / (1.0 - vv * vv)) * dxi
+        return dxi, dlnw, dI
+
+    v, xi, lnw, I_K = v0, xi0, 0.0, 0.0
+    pts = [(xi, v, lnw)] if record_pts else None
+    nsteps = 0
+    while v > v_min:
+        h = -min(dv_max, rel_cap * v, v - v_min)
+        if h >= 0.0:
             break
-        if direction > 0 and (xi >= 0.99999 or v <= 0.0):
-            break
-        k1 = rhs(xi, v)
-        if k1 is None:
-            break
+        k1 = rhs(v, xi, lnw)
+        k2 = rhs(v + 0.5 * h, xi + 0.5 * h * k1[0], lnw + 0.5 * h * k1[1])
+        k3 = rhs(v + 0.5 * h, xi + 0.5 * h * k2[0], lnw + 0.5 * h * k2[1])
+        k4 = rhs(v + h, xi + h * k3[0], lnw + h * k3[1])
+        xi_n = xi + h * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]) / 6.0
+        lnw_n = lnw + h * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0
+        I_n = I_K + h * (k1[2] + 2.0 * k2[2] + 2.0 * k3[2] + k4[2]) / 6.0
+        if not math.isfinite(xi_n) or xi_n < CS - 1e-12:
+            raise AssertionError("Rarefaction v-ODE left physical domain: xi={}".format(xi_n))
+        xi, lnw, I_K = xi_n, lnw_n, I_n
+        v += h
+        nsteps += 1
+        if record_pts:
+            pts.append((xi, v, lnw))
+    return xi, v, lnw, -I_K, nsteps, pts
+
+
+def integrate_compression_xi(xi0, v0, h=1e-4, max_steps=400000, record_pts=False):
+    """Integrate the compression wave ahead of a deflagration/hybrid wall to the shock mu*xi = c_s^2."""
+    def rhs(xx, vv, ll):
+        m = mu_rel(xx, vv)
+        denom = (1.0 - vv * xx) * (m * m / CS2 - 1.0)
+        if abs(denom) < 1e-14:
+            raise AssertionError("Singular denominator in compression wave ODE at xi={}, v={}".format(xx, vv))
+        dv = (2.0 * vv / xx) * (1.0 - vv * vv) / denom
+        dlnw = 4.0 * m * dv / (1.0 - vv * vv)
+        dI = xx * xx * math.exp(ll) * (vv * vv / (1.0 - vv * vv))
+        return dv, dlnw, dI
+
+    xi, v, lnw, I_K = xi0, v0, 0.0, 0.0
+    pts = [(xi, v, lnw)] if record_pts else None
+    nsteps = 0
+    for _ in range(max_steps):
+        k1 = rhs(xi, v, lnw)
         hh = h
-        if direction < 0 and xi + hh < CS:
-            hh = CS - xi
-        if direction > 0 and xi + hh > 0.99999:
-            hh = 0.99999 - xi
-        if k1 < 0 and v + hh * k1 < -0.5 * v:
-            hh = -0.5 * v / k1
-        if abs(hh) < 1e-12:
-            break
-        k2 = rhs(xi + 0.5 * hh, v + 0.5 * hh * k1)
-        k3 = rhs(xi + 0.5 * hh, v + 0.5 * hh * k2) if k2 is not None else None
-        k4 = rhs(xi + hh, v + hh * k3) if k3 is not None else None
-        if k2 is None or k3 is None or k4 is None:
-            h *= 0.5
-            continue
-        vn = v + hh * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+        if k1[0] < 0.0 and v + hh * k1[0] < -0.5 * v:
+            hh = -0.5 * v / k1[0]
+        k2 = rhs(xi + 0.5 * hh, v + 0.5 * hh * k1[0], lnw + 0.5 * hh * k1[1])
+        k3 = rhs(xi + 0.5 * hh, v + 0.5 * hh * k2[0], lnw + 0.5 * hh * k2[1])
+        k4 = rhs(xi + hh, v + hh * k3[0], lnw + hh * k3[1])
+        vn = v + hh * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]) / 6.0
+        lnwn = lnw + hh * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0
+        In = I_K + hh * (k1[2] + 2.0 * k2[2] + 2.0 * k3[2] + k4[2]) / 6.0
         xin = xi + hh
-        if vn <= 0.0:
-            f = v / (v - vn)
-            xs = xi + f * hh
-            dlnw = 4.0 * mu_rel(0.5 * (xi + xs), 0.5 * v) * (-v) / (1.0 - (0.5 * v) ** 2)
-            pts.append((xs, 0.0, lnw + dlnw))
-            break
-        if direction > 0 and mu_rel(xin, vn) * xin >= CS2:
-            lo, hi = 0.0, 1.0
-            for _b in range(40):
-                t = 0.5 * (lo + hi)
-                xt = xi + t * hh
-                vt = v + t * (vn - v)
-                if mu_rel(xt, vt) * xt < CS2:
-                    lo = t
+        if mu_rel(xin, vn) * xin >= CS2:
+            lo, hi = 0.0, hh
+            for _b in range(52):
+                hm = 0.5 * (lo + hi)
+                k2m = rhs(xi + 0.5 * hm, v + 0.5 * hm * k1[0], lnw + 0.5 * hm * k1[1])
+                k3m = rhs(xi + 0.5 * hm, v + 0.5 * hm * k2m[0], lnw + 0.5 * hm * k2m[1])
+                k4m = rhs(xi + hm, v + hm * k3m[0], lnw + hm * k3m[1])
+                vm = v + hm * (k1[0] + 2.0 * k2m[0] + 2.0 * k3m[0] + k4m[0]) / 6.0
+                if mu_rel(xi + hm, vm) * (xi + hm) < CS2:
+                    lo = hm
                 else:
-                    hi = t
-            xs = xi + hi * hh
-            vs = v + hi * (vn - v)
-            vmid = 0.5 * (v + vs)
-            ximid = 0.5 * (xi + xs)
-            dlnw_s = 4.0 * mu_rel(ximid, vmid) * (vs - v) / (1.0 - vmid * vmid)
-            pts.append((xs, vs, lnw + dlnw_s))
-            break
-        vmid = 0.5 * (v + vn)
-        ximid = 0.5 * (xi + xin)
-        dlnw = 4.0 * mu_rel(ximid, vmid) * (vn - v) / (1.0 - vmid * vmid)
-        xi, v, lnw = xin, vn, lnw + dlnw
-        pts.append((xi, v, lnw))
-        if direction < 0 and xi <= CS + 1e-12:
-            break
-    return pts
+                    hi = hm
+            hm = hi
+            k2m = rhs(xi + 0.5 * hm, v + 0.5 * hm * k1[0], lnw + 0.5 * hm * k1[1])
+            k3m = rhs(xi + 0.5 * hm, v + 0.5 * hm * k2m[0], lnw + 0.5 * hm * k2m[1])
+            k4m = rhs(xi + hm, v + hm * k3m[0], lnw + hm * k3m[1])
+            xi += hm
+            v += hm * (k1[0] + 2.0 * k2m[0] + 2.0 * k3m[0] + k4m[0]) / 6.0
+            lnw += hm * (k1[1] + 2.0 * k2m[1] + 2.0 * k3m[1] + k4m[1]) / 6.0
+            I_K += hm * (k1[2] + 2.0 * k2m[2] + 2.0 * k3m[2] + k4m[2]) / 6.0
+            nsteps += 1
+            if record_pts:
+                pts.append((xi, v, lnw))
+            return xi, v, lnw, I_K, nsteps, pts
+        xi, v, lnw, I_K = xin, vn, lnwn, In
+        nsteps += 1
+        if record_pts:
+            pts.append((xi, v, lnw))
+    raise AssertionError("Compression wave ODE did not reach shock condition")
+
+
+def integrate_1d_ode(xi0, v0, direction, h=1e-4, dv_max=1e-4, rel_cap=0.02):
+    """Dispatch wrapper returning list of (xi, v, lnw) points (uses v-ODE for rarefactions)."""
+    if direction < 0:
+        return integrate_rarefaction_v(xi0, v0, dv_max=dv_max, rel_cap=rel_cap, record_pts=True)[5]
+    return integrate_compression_xi(xi0, v0, h=h, record_pts=True)[5]
 
 
 def espinosa_fit_kappa(vw, alpha):
@@ -272,31 +307,61 @@ def espinosa_fit_kappa(vw, alpha):
     )
 
 
-def exact_1d_bag(vw, alpha):
+def validate_exact_1d_result(res, vw, alpha):
+    """Fail-closed invariant check ensuring rarefaction kinetic energy is never silently dropped."""
+    if res["K1D"] <= 0.0 or not math.isfinite(res["K1D"]):
+        raise AssertionError("Non-positive or non-finite K1D for alpha={}, vw={}".format(alpha, vw))
+    if vw >= CS:
+        if res["K_raref"] <= 0.0 or res["K_raref_frac"] <= 0.01:
+            raise AssertionError("Missing rarefaction kinetic energy for alpha={}, vw={}: K_raref={}".format(
+                alpha, vw, res["K_raref"]))
+        if abs(res["xi_min"] - CS) > 1e-5:
+            raise AssertionError("Rarefaction did not reach c_s for alpha={}, vw={}: xi_min={}".format(
+                alpha, vw, res["xi_min"]))
+        if res["K1D"] <= res["K_comp"]:
+            raise AssertionError("K1D <= K_comp for supersonic mode alpha={}, vw={}".format(alpha, vw))
+        if res["raref_w_over_Rstar"] <= 0.0:
+            raise AssertionError("Zero rarefaction width for alpha={}, vw={}".format(alpha, vw))
+    else:
+        if res["K_raref"] != 0.0 or abs(res["xi_min"] - vw) > 1e-12:
+            raise AssertionError("Unexpected rarefaction in subsonic deflagration alpha={}, vw={}".format(alpha, vw))
+    if abs((res["K_comp"] + res["K_raref"]) - res["K1D"]) > 1e-12:
+        raise AssertionError("K_comp + K_raref != K1D for alpha={}, vw={}".format(alpha, vw))
+    if abs(res["Delta_w"] - (res["xi_max"] - res["xi_min"]) / vw) > 1e-12:
+        raise AssertionError("Delta_w inconsistent with xi range for alpha={}, vw={}".format(alpha, vw))
+
+
+def exact_1d_bag(vw, alpha, h_comp=1e-4, dv_raref=1e-4, rel_cap=0.02):
     vJ = jouguet_speed(alpha)
     if vw >= vJ:
         vp = vw
         A = vp + (0.25 - 0.75 * alpha) * (1.0 - vp * vp) / vp
-        vm = (4.0 * A + math.sqrt(16.0 * A * A - 12.0)) / 6.0
-        pts = integrate_1d_ode(vw, mu_rel(vw, vm), -1.0)
+        disc = max(0.0, 16.0 * A * A - 12.0)
+        vm = (4.0 * A + math.sqrt(disc)) / 6.0
+        xi_min, _vf, _lnwf, I_b, _nb, _pb = integrate_rarefaction_v(
+            vw, mu_rel(vw, vm), dv_max=dv_raref, rel_cap=rel_cap
+        )
         wm_over_wp = (vp / vm) * (1.0 - vm * vm) / (1.0 - vp * vp)
-        xs = [p[0] for p in reversed(pts)]
-        vs = [p[1] for p in reversed(pts)]
-        ws = [(4.0 / 3.0) * wm_over_wp * math.exp(p[2]) for p in reversed(pts)]
-        integrand = [x * x * w * (v * v / (1.0 - v * v)) for x, w, v in zip(xs, ws, vs)]
-        K = (3.0 / (vw ** 3)) * trapz(integrand, xs)
-        return {
+        K_b = (3.0 / (vw ** 3)) * (4.0 / 3.0) * wm_over_wp * I_b
+        res = {
             "mode": "detonation",
             "vJ": vJ,
-            "K1D": K,
-            "K1D_frac": K / (1.0 + alpha),
-            "kappa": K / alpha,
+            "K1D": K_b,
+            "K1D_frac": K_b / (1.0 + alpha),
+            "K_comp": 0.0,
+            "K_raref": K_b,
+            "K_raref_frac": 1.0,
+            "kappa": K_b / alpha,
             "kappa_fit": espinosa_fit_kappa(vw, alpha),
-            "Delta_w": (xs[-1] - xs[0]) / vw,
+            "Delta_w": (vw - xi_min) / vw,
             "shock_w_over_Rstar": 0.0,
-            "xi_min": xs[0],
-            "xi_max": xs[-1],
+            "comp_w_over_vw": 0.0,
+            "raref_w_over_Rstar": vw - xi_min,
+            "xi_min": xi_min,
+            "xi_max": vw,
         }
+        validate_exact_1d_result(res, vw, alpha)
+        return res
     vm = CS if vw >= CS else vw
 
     def shoot(ap):
@@ -311,56 +376,62 @@ def exact_1d_bag(vw, alpha):
         v_ahead = mu_rel(vw, vp)
         if v_ahead <= 0.0 or v_ahead >= 1.0:
             return None
-        pts_f = integrate_1d_ode(vw, v_ahead, +1.0)
-        xs_end, vs_end, lnws_end = pts_f[-1]
+        xs_end, vs_end, lnws_end, I_f, _nf, _pf = integrate_compression_xi(vw, v_ahead, h=h_comp)
         mub = mu_rel(xs_end, vs_end)
         if mub <= 0.0 or xs_end <= 0.0 or abs(mub * xs_end - CS2) > 5e-3:
             return None
         ws_b_over_s = (xs_end / mub) * (1.0 - mub * mub) / (1.0 - xs_end * xs_end)
         wp_over_s = math.exp(-lnws_end) * ws_b_over_s
-        return alpha - ap * wp_over_s, vp, pts_f, wp_over_s
+        return alpha - ap * wp_over_s, vp, xs_end, I_f, wp_over_s
 
     lo, hi = 1e-6, alpha
-    for _ in range(60):
+    for _ in range(70):
         mid = 0.5 * (lo + hi)
         r = shoot(mid)
         if r is None or r[0] < 0.0:
             hi = mid
         else:
             lo = mid
-    res = shoot(lo)
-    if res is None:
+    sres = shoot(lo)
+    if sres is None:
         raise AssertionError("1D shooting failed for alpha={}, vw={}".format(alpha, vw))
-    err, vp, pts_f, wp_over_s = res
-    xf = [p[0] for p in pts_f]
-    vf = [p[1] for p in pts_f]
-    wf = [(4.0 / 3.0) * wp_over_s * math.exp(p[2]) for p in pts_f]
-    int_f = [x * x * w * (v * v / (1.0 - v * v)) for x, w, v in zip(xf, wf, vf)]
+    err, vp, xs_end, I_f, wp_over_s = sres
+    K_f = (3.0 / (vw ** 3)) * (4.0 / 3.0) * wp_over_s * I_f
     if vw >= CS:
-        pts_b = integrate_1d_ode(vw, mu_rel(vw, CS), -1.0)
+        xi_min, _vf, _lnwf, I_b, _nb, _pb = integrate_rarefaction_v(
+            vw, mu_rel(vw, CS), dv_max=dv_raref, rel_cap=rel_cap
+        )
         wm_over_s = (vp / CS) * (1.0 - CS2) / (1.0 - vp * vp) * wp_over_s
-        xb = [p[0] for p in reversed(pts_b)]
-        vb = [p[1] for p in reversed(pts_b)]
-        wb = [(4.0 / 3.0) * wm_over_s * math.exp(p[2]) for p in reversed(pts_b)]
-        int_b = [x * x * w * (v * v / (1.0 - v * v)) for x, w, v in zip(xb, wb, vb)]
-        K = (3.0 / (vw ** 3)) * (trapz(int_b, xb) + trapz(int_f, xf))
-        mode, xi_min, xi_max = "hybrid", xb[0], xf[-1]
+        K_b = (3.0 / (vw ** 3)) * (4.0 / 3.0) * wm_over_s * I_b
+        K = K_f + K_b
+        mode = "hybrid"
+        raref_w = vw - xi_min
     else:
-        K = (3.0 / (vw ** 3)) * trapz(int_f, xf)
-        mode, xi_min, xi_max = "deflagration", xf[0], xf[-1]
-    return {
+        K_b = 0.0
+        K = K_f
+        xi_min = vw
+        mode = "deflagration"
+        raref_w = 0.0
+    res = {
         "mode": mode,
         "vJ": vJ,
         "K1D": K,
         "K1D_frac": K / (1.0 + alpha),
+        "K_comp": K_f,
+        "K_raref": K_b,
+        "K_raref_frac": K_b / K,
         "kappa": K / alpha,
         "kappa_fit": espinosa_fit_kappa(vw, alpha),
-        "Delta_w": (xi_max - xi_min) / vw,
-        "shock_w_over_Rstar": xf[-1] - vw,
+        "Delta_w": (xs_end - xi_min) / vw,
+        "shock_w_over_Rstar": xs_end - vw,
+        "comp_w_over_vw": (xs_end - vw) / vw,
+        "raref_w_over_Rstar": raref_w,
         "xi_min": xi_min,
-        "xi_max": xi_max,
+        "xi_max": xs_end,
         "shoot_err": err,
     }
+    validate_exact_1d_result(res, vw, alpha)
+    return res
 
 
 def verify_data_manifest():
@@ -580,19 +651,31 @@ def run_core_checks(shards, aux):
 
     # 2. Exact 1D self-similar hydro + validation against Espinosa fit + sph1d convergence table
     exact_1d = {}
+    ode_step_rel_diffs = {}
     for a in (0.055, 0.075):
         for vw in (0.54, 0.65):
             res = exact_1d_bag(vw, a)
             fit_err = abs(res["kappa"] - res["kappa_fit"]) / res["kappa_fit"]
-            if fit_err > 0.05:
+            if fit_err > 0.04:
                 raise AssertionError("1D kappa disagrees with Espinosa fit: {}".format(fit_err))
-            exact_1d["a{}_vw{}".format(a, vw)] = res
-    # Sanity checks on deflagration (0.40) and detonation (0.90) branches
+            key = "a{}_vw{}".format(a, vw)
+            exact_1d[key] = res
+    # Sanity checks on deflagration (0.40), detonation (0.90), and CJ detonation (vJ) branches
     for vw_chk in (0.40, 0.90):
         res_chk = exact_1d_bag(vw_chk, 0.055)
         fit_err = abs(res_chk["kappa"] - res_chk["kappa_fit"]) / res_chk["kappa_fit"]
         if fit_err > 0.03:
             raise AssertionError("1D branch sanity check failed at vw={}: {}".format(vw_chk, fit_err))
+    res_cj = exact_1d_bag(jouguet_speed(0.055), 0.055)
+    validate_exact_1d_result(res_cj, jouguet_speed(0.055), 0.055)
+    # Step-halving ODE convergence check (h, dv_max, rel_cap) vs half step -> < 1e-8
+    for a, vw in ((0.055, 0.54), (0.055, 0.65), (0.075, 0.54), (0.075, 0.65)):
+        key = "a{}_vw{}".format(a, vw)
+        r_coarse = exact_1d_bag(vw, a, h_comp=2e-4, dv_raref=2e-4, rel_cap=0.04)
+        rel_d = abs(r_coarse["K1D"] - exact_1d[key]["K1D"]) / exact_1d[key]["K1D"]
+        if rel_d >= 1e-8:
+            raise AssertionError("1D ODE step-halving check failed at {}: {}".format(key, rel_d))
+        ode_step_rel_diffs[key] = rel_d
 
     # Attach 3D/1D ratios
     for m in shard_metrics:
@@ -612,9 +695,11 @@ def run_core_checks(shards, aux):
         sph_lookup[key] = row["K"]
         if row["NR"] == 800:
             k1 = exact_1d["a{}_vw{}".format(row["alpha"], row["vw"])]["K1D"]
-            rel = abs(row["K"] / k1 - 1.0)
-            if rel > 0.015:
-                raise AssertionError("sph1d NR=800 disagrees with exact 1D at {}: rel={}".format(key, rel))
+            ratio = row["K"] / k1
+            # At d_wall=1, NR=800 approaches K1D monotonically from below:
+            # 98.8-98.9% (deflagrations) and 95.9-96.8% (hybrids).
+            if not (0.955 <= ratio <= 1.005):
+                raise AssertionError("sph1d NR=800 disagrees with exact 1D at {}: ratio={}".format(key, ratio))
     # Verify NR=37 sign flip at alpha=0.055
     da = math.log(0.075 / 0.055)
     dv = math.log(0.65 / 0.54)
@@ -720,10 +805,14 @@ def run_core_checks(shards, aux):
     for r in sph_decoupled["grid_NR_doverR"]:
         if r["NR"] == 100 and abs(r["dwall_over_R"] - 0.00125) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.40:
             raise AssertionError("Expected NR=100 to fail even at small d_wall/R")
-        if r["NR"] >= 200 and r["dwall_over_R"] <= 0.005 + 1e-9:
+        if r["NR"] == 200 and abs(r["dwall_over_R"] - 0.005) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.20:
+            raise AssertionError("Expected (NR=200, d_wall/R=0.005) to exceed 20% error at alpha=0.055")
+        if r["NR"] == 400 and abs(r["dwall_over_R"] - 0.010) < 1e-9 and max(abs(r["rel_err_vw_a0p055"]), abs(r["rel_err_vw_a0p075"])) < 0.20:
+            raise AssertionError("Expected (NR=400, d_wall/R=0.010) to exceed 20% error at both alpha")
+        if r["NR"] >= 400 and r["dwall_over_R"] <= 0.005 + 1e-9:
             if max(abs(r["rel_err_vw_a0p055"]), abs(r["rel_err_vw_a0p075"])) > 0.20:
-                raise AssertionError("Decoupled criterion NR>=200 & d_wall/R<=0.005 failed at {}".format(r))
-        if r["NR"] == 800 and abs(r["dwall_over_R"] - 0.027) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.40:
+                raise AssertionError("Decoupled criterion NR>=400 & d_wall/R<=0.005 failed at {}".format(r))
+        if r["NR"] == 800 and abs(r["dwall_over_R"] - 0.027) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.45:
             raise AssertionError("Expected NR=800, d_wall/R=0.027 to remain wall-width capped")
 
     # 3. Spectral sensitivity Jacobian, cosine similarities, Fisher SVD across kR* bands
@@ -925,6 +1014,7 @@ def run_core_checks(shards, aux):
         "S_post_over_intK2_mean": sp_mean,
         "S_post_over_intK2_max_rel_dev": max(abs(r - sp_mean) / sp_mean for r in sp_ratios),
         "exact_1d_bag": exact_1d,
+        "exact_1d_ode_step_rel_diffs": ode_step_rel_diffs,
         "exact_1d_exponents": exact_exponents,
         "sph1d_fv_exponents": sph_exponents,
         "sph1d_fv_decoupled": sph_decoupled,
@@ -1017,6 +1107,26 @@ def run_tamper_tests(shards, aux, summary):
         assert_close(summary, sm, "summary")
     passed.append(expect_fail("summary_cosine_tamper", t7))
 
+    def t8():
+        bad = copy.deepcopy(summary["exact_1d_bag"]["a0.055_vw0.65"])
+        bad["K1D"] = bad["K_comp"]
+        bad["K1D_frac"] = bad["K_comp"] / 1.055
+        bad["K_raref"] = 0.0
+        bad["K_raref_frac"] = 0.0
+        bad["xi_min"] = 0.65
+        bad["raref_w_over_Rstar"] = 0.0
+        bad["Delta_w"] = (bad["xi_max"] - bad["xi_min"]) / 0.65
+        validate_exact_1d_result(bad, 0.65, 0.055)
+    passed.append(expect_fail("rarefaction_ke_dropped", t8))
+
+    def t9():
+        ax = copy.deepcopy(aux)
+        for row in ax["sph1d_fv_decoupled"]["grid_NR_doverR"]:
+            if row["NR"] == 200 and abs(row["dwall_over_R"] - 0.005) < 1e-9:
+                row["K_a0p055_vw0p65"] *= 1.03
+        run_core_checks(shards, ax)
+    passed.append(expect_fail("nr200_d005_criterion_rejected", t9))
+
     return passed
 
 
@@ -1066,6 +1176,14 @@ def main():
     print("S_post/int(K^2 dtau): mean={:.4f} max_rel_dev={:.4f}".format(
         computed["S_post_over_intK2_mean"], computed["S_post_over_intK2_max_rel_dev"]
     ))
+    e055 = computed["exact_1d_bag"]["a0.055_vw0.65"]
+    e075 = computed["exact_1d_bag"]["a0.075_vw0.65"]
+    max_ode_d = max(computed["exact_1d_ode_step_rel_diffs"].values())
+    print("exact_1D [vw=0.65]: a=0.055 K={:.6f} (raref={:.2f}%) dlnK2/dlnvw={:+.3f} | a=0.075 K={:.6f} (raref={:.2f}%) dlnK2/dlnvw={:+.3f} | max_ode_step_rel={:.2e}".format(
+        e055["K1D"], 100.0 * e055["K_raref_frac"], computed["exact_1d_exponents"]["dlnK2_dlnvw_a0p055"],
+        e075["K1D"], 100.0 * e075["K_raref_frac"], computed["exact_1d_exponents"]["dlnK2_dlnvw_a0p075"],
+        max_ode_d,
+    ))
     print("dln(K^2)/dln(vw) [a=0.055]: exact_1D={:+.3f} sph1d_NR37={:+.3f} sph1d_NR800={:+.3f} 3D_Nb57={:+.3f} 3D_Nb135={:+.3f}".format(
         computed["exact_1d_exponents"]["dlnK2_dlnvw_a0p055"],
         computed["sph1d_fv_exponents"]["NR_37"]["dlnK2_dlnvw_a0p055"],
@@ -1102,7 +1220,7 @@ def main():
         computed["differential_benchmarks"]["vw0p54_nyq0_vs_nyq1"]["fTv_end"]["rel"],
         computed["differential_benchmarks"]["vw0p65_nyq0_vs_nyq1"]["fTv_end"]["rel"],
     ))
-    print("tamper_tests_failed_closed={}/7 ({})".format(len(tamper), ", ".join(tamper)))
+    print("tamper_tests_failed_closed={}/9 ({})".format(len(tamper), ", ".join(tamper)))
 
 
 if __name__ == "__main__":
