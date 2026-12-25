@@ -7,12 +7,13 @@ Audits:
      conservation of energy and momentum, CRN bubble-layout identity, GW shell decomposition
      (LL/TT/MIX_LT/FULL + interference), dormant line-400 gw_history bug, and R*^2*(1+alpha)^2 scaling.
   3. Exact 1D self-similar bag-EoS hydrodynamics (Espinosa et al. 2010, arXiv:1004.4187)
-     cross-checked against their fitting formula and against the 24-run 1D spherical FV
-     convergence table (sph1d_fv.cpp.gz, NR=37..800, dwall=1.0).
+     cross-checked against their fitting formula, the 24-run 1D spherical FV convergence
+     table (sph1d_fv.cpp.gz, NR=37..800, dwall=1.0), and the decoupled (NR, dwall) sweep
+     separating cell size (R*/dx) from wall width (d_wall/R*).
   4. Non-stationary post-completion kinetic-energy decay and integral(K^2 dt) GW scaling.
   5. 2^3 factorial spectral sensitivity Jacobian, band-sensitivity UV damping confound
-     (kR* in [1.8, 10]..[1.8, 40]), cosine similarities, 4x4 SVD via Jacobi eigensolver,
-     and exact 2x4 LISA-frame (ln f_p, ln Omega_p) nullspace rank.
+     (kR* in [1.8, 10]..[1.8, 40]), independent shell counts, per-corner cosine similarities,
+     4x4 SVD via Jacobi eigensolver, and exact 2x4 LISA-frame (ln f_p, ln Omega_p) nullspace rank.
   6. Differential Nyquist-plane and dt/gw_every benchmark bounds.
   7. Exact consistency with summary.json and 7 fail-closed tamper tests.
 """
@@ -653,6 +654,77 @@ def run_core_checks(shards, aux):
     }
     if exponents_3d["dlnKmax2_dlnvw_a0p055_Nb57"] >= 0.0 or exact_exponents["dlnK2_dlnvw_a0p055"] <= 0.0:
         raise AssertionError("Expected 3D vs 1D sign flip on dln(K^2)/dln(vw)")
+    # Verify 1D FV (NR in {37,50}) is negative only at (NR=37, alpha=0.055), while 3D K_max^2 is negative at all 4 corners
+    if not (
+        sph_exponents["NR_37"]["dlnK2_dlnvw_a0p055"] < 0.0
+        and sph_exponents["NR_37"]["dlnK2_dlnvw_a0p075"] > 0.0
+        and sph_exponents["NR_50"]["dlnK2_dlnvw_a0p055"] > 0.0
+        and sph_exponents["NR_50"]["dlnK2_dlnvw_a0p075"] > 0.0
+    ):
+        raise AssertionError("Unexpected sign pattern in sph1d_fv NR=37/50 dlnK2/dlnvw")
+    for k3 in (
+        "dlnKmax2_dlnvw_a0p055_Nb57",
+        "dlnKmax2_dlnvw_a0p055_Nb135",
+        "dlnKmax2_dlnvw_a0p075_Nb57",
+        "dlnKmax2_dlnvw_a0p075_Nb135",
+    ):
+        if exponents_3d[k3] >= 0.0:
+            raise AssertionError("Expected negative 3D K_max^2 exponent at {}".format(k3))
+    gap_3d_vs_1d_fv = {
+        "dlnK2_dlnvw_a0p055_Nb57_minus_NR50": exponents_3d["dlnKmax2_dlnvw_a0p055_Nb57"] - sph_exponents["NR_50"]["dlnK2_dlnvw_a0p055"],
+        "dlnK2_dlnvw_a0p055_Nb135_minus_NR37": exponents_3d["dlnKmax2_dlnvw_a0p055_Nb135"] - sph_exponents["NR_37"]["dlnK2_dlnvw_a0p055"],
+        "dlnK2_dlnvw_a0p075_Nb57_minus_NR50": exponents_3d["dlnKmax2_dlnvw_a0p075_Nb57"] - sph_exponents["NR_50"]["dlnK2_dlnvw_a0p075"],
+        "dlnK2_dlnvw_a0p075_Nb135_minus_NR37": exponents_3d["dlnKmax2_dlnvw_a0p075_Nb135"] - sph_exponents["NR_37"]["dlnK2_dlnvw_a0p075"],
+        "dlnK2_dlna_vw0p54_Nb57_minus_exact": exponents_3d["dlnKmax2_dlna_vw0p54_Nb57"] - exact_exponents["dlnK2_dlna_vw0p54"],
+        "dlnK2_dlna_vw0p54_Nb135_minus_exact": exponents_3d["dlnKmax2_dlna_vw0p54_Nb135"] - exact_exponents["dlnK2_dlna_vw0p54"],
+        "dlnK2_dlna_vw0p65_Nb57_minus_exact": exponents_3d["dlnKmax2_dlna_vw0p65_Nb57"] - exact_exponents["dlnK2_dlna_vw0p65"],
+        "dlnK2_dlna_vw0p65_Nb135_minus_exact": exponents_3d["dlnKmax2_dlna_vw0p65_Nb135"] - exact_exponents["dlnK2_dlna_vw0p65"],
+    }
+
+    # Check decoupled sph1d_fv (R*/dx vs d_wall/R*) sweep
+    def decoupled_row_stats(row):
+        ev055 = 2.0 * math.log(row["K_a0p055_vw0p65"] / row["K_a0p055_vw0p54"]) / dv
+        ev075 = 2.0 * math.log(row["K_a0p075_vw0p65"] / row["K_a0p075_vw0p54"]) / dv
+        ea054 = 2.0 * math.log((row["K_a0p075_vw0p54"] / 1.075) / (row["K_a0p055_vw0p54"] / 1.055)) / da
+        ea065 = 2.0 * math.log((row["K_a0p075_vw0p65"] / 1.075) / (row["K_a0p055_vw0p65"] / 1.055)) / da
+        return {
+            "NR": row["NR"],
+            "dwall": row["dwall"],
+            "dwall_over_R": row["dwall_over_R"],
+            "dlnK2_dlnvw_a0p055": ev055,
+            "dlnK2_dlnvw_a0p075": ev075,
+            "dlnK2_dlna_vw0p54": ea054,
+            "dlnK2_dlna_vw0p65": ea065,
+            "rel_err_vw_a0p055": ev055 / exact_exponents["dlnK2_dlnvw_a0p055"] - 1.0,
+            "rel_err_vw_a0p075": ev075 / exact_exponents["dlnK2_dlnvw_a0p075"] - 1.0,
+        }
+
+    dec_in = aux["sph1d_fv_decoupled"]
+    sph_decoupled = {
+        "fixed_R_over_dwall_37": [decoupled_row_stats(r) for r in dec_in["fixed_R_over_dwall_37"]],
+        "fixed_NR_37": [decoupled_row_stats(r) for r in dec_in["fixed_NR_37"]],
+        "fixed_NR_50": [decoupled_row_stats(r) for r in dec_in["fixed_NR_50"]],
+        "grid_NR_doverR": [decoupled_row_stats(r) for r in dec_in["grid_NR_doverR"]],
+    }
+    if len(sph_decoupled["fixed_R_over_dwall_37"]) != 5 or len(sph_decoupled["fixed_NR_37"]) != 6:
+        raise AssertionError("Unexpected decoupled sweep lengths")
+    if len(sph_decoupled["fixed_NR_50"]) != 3 or len(sph_decoupled["grid_NR_doverR"]) != 28:
+        raise AssertionError("Unexpected decoupled grid lengths")
+    r_37_1 = sph_decoupled["fixed_R_over_dwall_37"][0]
+    r_592_16 = sph_decoupled["fixed_R_over_dwall_37"][-1]
+    if r_37_1["dlnK2_dlnvw_a0p055"] >= 0.0 or r_592_16["dlnK2_dlnvw_a0p055"] <= 2.0:
+        raise AssertionError("Fixed R/d_wall=37 refinement did not show cell-size recovery")
+    r_37_0p1 = [r for r in sph_decoupled["fixed_NR_37"] if abs(r["dwall"] - 0.1) < 1e-9][0]
+    if r_37_0p1["dlnK2_dlnvw_a0p055"] >= 0.0:
+        raise AssertionError("Expected negative dlnK2/dlnvw at NR=37, dwall=0.1, alpha=0.055")
+    for r in sph_decoupled["grid_NR_doverR"]:
+        if r["NR"] == 100 and abs(r["dwall_over_R"] - 0.00125) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.40:
+            raise AssertionError("Expected NR=100 to fail even at small d_wall/R")
+        if r["NR"] >= 200 and r["dwall_over_R"] <= 0.005 + 1e-9:
+            if max(abs(r["rel_err_vw_a0p055"]), abs(r["rel_err_vw_a0p075"])) > 0.20:
+                raise AssertionError("Decoupled criterion NR>=200 & d_wall/R<=0.005 failed at {}".format(r))
+        if r["NR"] == 800 and abs(r["dwall_over_R"] - 0.027) < 1e-9 and abs(r["rel_err_vw_a0p055"]) < 0.40:
+            raise AssertionError("Expected NR=800, d_wall/R=0.027 to remain wall-width capped")
 
     # 3. Spectral sensitivity Jacobian, cosine similarities, Fisher SVD across kR* bands
     dinvR = math.log(shards[0]["Rstar"] / shards[1]["Rstar"])
@@ -675,6 +747,29 @@ def run_core_checks(shards, aux):
         mu = mean(v)
         return math.sqrt(sum((x - mu) ** 2 for x in v) / len(v))
 
+    def center_vec(v):
+        mu = mean(v)
+        return [x - mu for x in v]
+
+    def cos_shape(u, v):
+        uc, vc = center_vec(u), center_vec(v)
+        nu = math.sqrt(sum(x * x for x in uc))
+        nv = math.sqrt(sum(x * x for x in vc))
+        return sum(x * y for x, y in zip(uc, vc)) / (nu * nv)
+
+    def shell_stats_for_band(d, kmin, kmax):
+        kb, kR, f = d["k_bins"], d["kRstar_bins"], d["gw"]["FULL"]
+        inside = [b for b in range(1, len(kb)) if kb[b] <= math.pi and f[b] > 0.0 and kmin <= kR[b] <= kmax]
+        ok = [b for b in range(1, len(kb)) if kb[b] <= math.pi and f[b] > 0.0]
+        lo_b = max(b for b in ok if kR[b] <= kmin)
+        hi_b = min(b for b in ok if kR[b] >= kmax)
+        return {
+            "count": len(inside),
+            "bins": inside,
+            "bracketing_count": hi_b - lo_b + 1,
+            "bracketing_bins": [lo_b, hi_b],
+        }
+
     jacobian_bands = {}
     for kmax in (10.0, 15.0, 20.0, 30.0, 40.0):
         kg = geomspace(1.8, kmax, 40)
@@ -684,6 +779,26 @@ def run_core_checks(shards, aux):
         Jv = [mean([Se[h][j] - Se[l][j] for h, l in ((2, 0), (3, 1), (6, 4), (7, 5))]) / dv for j in range(40)]
         Jr = [mean([Se[h][j] - Se[l][j] for h, l in ((1, 0), (3, 2), (5, 4), (7, 6))]) / dinvR for j in range(40)]
         Jt = [mean([Se[i][j] - S4[i][j] for i in range(8)]) / dtau for j in range(40)]
+        jt_i = [[(Se[i][j] - S4[i][j]) / dtau for j in range(40)] for i in range(8)]
+        per_corner_a_tau = {}
+        for l, h, label in ((0, 4, "vw0p54_Nb57"), (1, 5, "vw0p54_Nb135"), (2, 6, "vw0p65_Nb57"), (3, 7, "vw0p65_Nb135")):
+            ja_c = [(Se[h][j] - Se[l][j]) / da for j in range(40)]
+            jt_c = [0.5 * (jt_i[l][j] + jt_i[h][j]) for j in range(40)]
+            per_corner_a_tau[label] = cos_shape(ja_c, jt_c)
+        per_corner_v_r = {}
+        for a_lbl, (s00, s10, s01, s11) in (("a0p055", (0, 2, 1, 3)), ("a0p075", (4, 6, 5, 7))):
+            jv_57 = [(Se[s10][j] - Se[s00][j]) / dv for j in range(40)]
+            jv_135 = [(Se[s11][j] - Se[s01][j]) / dv for j in range(40)]
+            jr_54 = [(Se[s01][j] - Se[s00][j]) / dinvR for j in range(40)]
+            jr_65 = [(Se[s11][j] - Se[s10][j]) / dinvR for j in range(40)]
+            per_corner_v_r[a_lbl] = {
+                "vw_Nb57_vs_invR_vw54": cos_shape(jv_57, jr_54),
+                "vw_Nb57_vs_invR_vw65": cos_shape(jv_57, jr_65),
+                "vw_Nb135_vs_invR_vw54": cos_shape(jv_135, jr_54),
+                "vw_Nb135_vs_invR_vw65": cos_shape(jv_135, jr_65),
+                "vw_Nb57_vs_invR_global": cos_shape(jv_57, Jr),
+                "vw_Nb135_vs_invR_global": cos_shape(jv_135, Jr),
+            }
         I_av = [mean([(Se[6][j] - Se[4][j]) - (Se[2][j] - Se[0][j]), (Se[7][j] - Se[5][j]) - (Se[3][j] - Se[1][j])]) / 2.0 for j in range(40)]
         I_aR = [mean([(Se[5][j] - Se[4][j]) - (Se[1][j] - Se[0][j]), (Se[7][j] - Se[6][j]) - (Se[3][j] - Se[2][j])]) / 2.0 for j in range(40)]
         I_vR = [mean([(Se[3][j] - Se[2][j]) - (Se[1][j] - Se[0][j]), (Se[7][j] - Se[6][j]) - (Se[5][j] - Se[4][j])]) / 2.0 for j in range(40)]
@@ -697,6 +812,8 @@ def run_core_checks(shards, aux):
             "kR_min": 1.8,
             "kR_max": kmax,
             "max_kdwall_Nb135": kmax / shards[1]["Rstar"],
+            "independent_shells_Nb57": shell_stats_for_band(shards[0], 1.8, kmax),
+            "independent_shells_Nb135": shell_stats_for_band(shards[1], 1.8, kmax),
             "params": ["ln_alpha", "ln_vw", "ln_invRstar", "ln_tau_over_Rstar"],
             "means": [mean(Ja), mean(Jv), mean(Jr), mean(Jt)],
             "shape_stds": [std(Ja), std(Jv), std(Jr), std(Jt)],
@@ -705,16 +822,48 @@ def run_core_checks(shards, aux):
                 "alpha_invRstar": math.sqrt(mean([x * x for x in I_aR])),
                 "vw_invRstar": math.sqrt(mean([x * x for x in I_vR])),
             },
+            "per_corner_cos_shape": {
+                "alpha_vs_tau": per_corner_a_tau,
+                "vw_vs_invRstar": per_corner_v_r,
+            },
             "full_Snorm": full_stats,
             "shape_only": shape_stats,
             "full_with_Rstar2": raw_stats,
         }
 
-    # Verify headline collinearity invariants
-    if jacobian_bands["1p8_10"]["shape_only"]["cosine"][0][3] < 0.93:
-        raise AssertionError("Expected strong shape collinearity between alpha and tau/R*")
-    if abs(jacobian_bands["1p8_10"]["shape_only"]["cosine"][1][2]) > 0.15:
-        raise AssertionError("Expected near-zero shape cos(vw, 1/R*) on resolved [1.8, 10] band")
+    # Native shell-center (uninterpolated) cos_shape(alpha, tau/R*) on 1.8 <= kR* <= 10
+    native_shell_cos_alpha_tau = {}
+    for nb_lbl, s00, s10, s01, s11 in (("Nb57", 0, 2, 4, 6), ("Nb135", 1, 3, 5, 7)):
+        d0 = shards[s00]
+        nbins = [b for b in range(1, len(d0["k_bins"])) if 1.8 <= d0["kRstar_bins"][b] <= 10.0 and d0["k_bins"][b] <= math.pi]
+        def ln_native(idx, tidx):
+            d = shards[idx]
+            R, a = d["Rstar"], d["alpha"]
+            f = d["gw"]["FULL"] if tidx == -1 else d["gw_history"][tidx]["FULL"]
+            return [math.log(b * f[b] / (R * R * (1.0 + a) ** 2)) for b in nbins]
+        for l, h, vw_lbl in ((s00, s01, "vw0p54"), (s10, s11, "vw0p65")):
+            ja_n = [(x - y) / da for x, y in zip(ln_native(h, -1), ln_native(l, -1))]
+            jt_l = [(x - y) / dtau for x, y in zip(ln_native(l, -1), ln_native(l, -5))]
+            jt_h = [(x - y) / dtau for x, y in zip(ln_native(h, -1), ln_native(h, -5))]
+            jt_n = [0.5 * (x + y) for x, y in zip(jt_l, jt_h)]
+            native_shell_cos_alpha_tau["{}_{}".format(vw_lbl, nb_lbl)] = {
+                "n_shells": len(nbins),
+                "bins": nbins,
+                "cos_shape_alpha_tau": cos_shape(ja_n, jt_n),
+            }
+
+    # Verify independent shell counts and sign-cancellation invariants on [1.8, 10]
+    b10_j = jacobian_bands["1p8_10"]
+    if b10_j["independent_shells_Nb57"]["count"] != 5 or b10_j["independent_shells_Nb135"]["count"] != 7:
+        raise AssertionError("Unexpected shell counts on [1.8, 10]")
+    if b10_j["shape_only"]["cosine"][0][3] < 0.93:
+        raise AssertionError("Expected strong averaged shape collinearity between alpha and tau/R*")
+    if abs(b10_j["shape_only"]["cosine"][1][2]) > 0.15:
+        raise AssertionError("Expected near-zero averaged shape cos(vw, 1/R*) on [1.8, 10] band")
+    for a_lbl in ("a0p055", "a0p075"):
+        pcv = b10_j["per_corner_cos_shape"]["vw_vs_invRstar"][a_lbl]
+        if pcv["vw_Nb57_vs_invR_global"] <= 0.0 or pcv["vw_Nb135_vs_invR_global"] >= 0.0:
+            raise AssertionError("Expected opposite-sign cos(vw, 1/R*) between Nb=57 and Nb=135 at {}".format(a_lbl))
     if jacobian_bands["1p8_40"]["shape_only"]["cosine"][1][2] > -0.95:
         raise AssertionError("Expected strong spurious UV anti-correlation cos(vw, 1/R*) on [1.8, 40]")
 
@@ -778,9 +927,12 @@ def run_core_checks(shards, aux):
         "exact_1d_bag": exact_1d,
         "exact_1d_exponents": exact_exponents,
         "sph1d_fv_exponents": sph_exponents,
+        "sph1d_fv_decoupled": sph_decoupled,
         "exponents_3d": exponents_3d,
+        "gap_3d_vs_1d_fv": gap_3d_vs_1d_fv,
         "shards": shard_metrics,
         "jacobian_bands": jacobian_bands,
+        "native_shell_cos_alpha_tau_1p8_10": native_shell_cos_alpha_tau,
         "pointwise_uv_diagnostic": pointwise,
         "lisa_peak_amp_rank": rank_lisa,
         "lisa_peak_amp_eigvals": ev_lisa,
@@ -891,8 +1043,15 @@ def main():
     tamper = run_tamper_tests(shards, aux, summary)
 
     b10 = computed["jacobian_bands"]["1p8_10"]["shape_only"]
+    b10_pc = computed["jacobian_bands"]["1p8_10"]["per_corner_cos_shape"]
+    b10_sh57 = computed["jacobian_bands"]["1p8_10"]["independent_shells_Nb57"]["count"]
+    b10_sh135 = computed["jacobian_bands"]["1p8_10"]["independent_shells_Nb135"]["count"]
     b40 = computed["jacobian_bands"]["1p8_40"]["shape_only"]
     b40f = computed["jacobian_bands"]["1p8_40"]["full_Snorm"]
+    r37_d1 = computed["sph1d_fv_decoupled"]["fixed_R_over_dwall_37"][0]["dlnK2_dlnvw_a0p055"]
+    r148_d4 = computed["sph1d_fv_decoupled"]["fixed_R_over_dwall_37"][2]["dlnK2_dlnvw_a0p055"]
+    r592_d16 = computed["sph1d_fv_decoupled"]["fixed_R_over_dwall_37"][4]["dlnK2_dlnvw_a0p055"]
+    r37_d01 = [r for r in computed["sph1d_fv_decoupled"]["fixed_NR_37"] if abs(r["dwall"] - 0.1) < 1e-9][0]["dlnK2_dlnvw_a0p055"]
     print("PC-14511 VERIFICATION PASSED")
     print("data_files={} orig_solve_sha256={} shards=8/8 final=true non_finite=0".format(nfiles, orig_sha[:16]))
     print("max_dE/E0={:.3e} max_|<Sx>|={:.3e} max_hist_miss={:.3e} max_k>pi={:.3e}".format(
@@ -914,11 +1073,25 @@ def main():
         computed["exponents_3d"]["dlnKmax2_dlnvw_a0p055_Nb57"],
         computed["exponents_3d"]["dlnKmax2_dlnvw_a0p055_Nb135"],
     ))
-    print("shape cos(alpha, tau/R*): [1.8,10]={:+.4f} [1.8,40]={:+.4f} | full={:+.4f}".format(
-        b10["cosine"][0][3], b40["cosine"][0][3], b40f["cosine"][0][3]
+    print("sph1d decoupled [a=0.055]: R/d=37 (NR=37,148,592)={:+.3f},{:+.3f},{:+.3f} | NR=37 d=0.1 -> {:+.3f}".format(
+        r37_d1, r148_d4, r592_d16, r37_d01
     ))
-    print("shape cos(vw, 1/R*): [1.8,10]={:+.4f} [1.8,40]={:+.4f} | cond_unit([1.8,10])={:.2f} cond_unit([1.8,40])={:.2f}".format(
-        b10["cosine"][1][2], b40["cosine"][1][2], b10["cond_unit"], b40["cond_unit"]
+    print("band [1.8,10] shells: Nb57={} Nb135={} | avg shape cos(alpha,tau/R*)={:+.4f} (corners={:+.2f},{:+.2f},{:+.2f},{:+.2f})".format(
+        b10_sh57, b10_sh135, b10["cosine"][0][3],
+        b10_pc["alpha_vs_tau"]["vw0p54_Nb57"],
+        b10_pc["alpha_vs_tau"]["vw0p54_Nb135"],
+        b10_pc["alpha_vs_tau"]["vw0p65_Nb57"],
+        b10_pc["alpha_vs_tau"]["vw0p65_Nb135"],
+    ))
+    print("shape cos(vw, 1/R*): [1.8,10] avg={:+.4f} (a055 Nb57/135 vs global={:+.2f}/{:+.2f}) [1.8,40]={:+.4f} | full_40_at={:+.4f}".format(
+        b10["cosine"][1][2],
+        b10_pc["vw_vs_invRstar"]["a0p055"]["vw_Nb57_vs_invR_global"],
+        b10_pc["vw_vs_invRstar"]["a0p055"]["vw_Nb135_vs_invR_global"],
+        b40["cosine"][1][2],
+        b40f["cosine"][0][3],
+    ))
+    print("cond_unit([1.8,10])={:.2f} cond_unit([1.8,40])={:.2f} (1 seed/Nb; [1.8,10] not resolved for vw)".format(
+        b10["cond_unit"], b40["cond_unit"]
     ))
     print("LISA (ln f_p, ln Omega_p) map rank={} (exact 2D nullspace)".format(computed["lisa_peak_amp_rank"]))
     print("diff_nyq vw=0.54/0.65: dFULL={:+.2e}/{:+.2e} max_bin_LL(k<pi)={:.3f}/{:.3f} dfTv={:+.2e}/{:+.2e}".format(

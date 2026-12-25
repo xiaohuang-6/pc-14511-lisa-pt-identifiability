@@ -62,7 +62,7 @@ For a statistically homogeneous source in box volume $V=L^3$, $\langle |\tilde T
 - **Volume / $R_*$ invariance:** $S_{\mathrm{norm,tot}}$ agrees across $N_b=57 \to 135$ to `-1.29%` `(0,1)`, `-2.93%` `(2,3)`, `+0.73%` `(4,5)`, and `-0.60%` `(6,7)`.
 - **Non-stationary GW emission:** Pre-completion emission ($t \le t_c$) accounts for `22.7%–26.9%` of total GW power. Post-completion kinetic energy decays with $\tau_{\mathrm{decay}}/\tau_{\mathrm{sh}} = 0.756\text{–}1.272$ (faster per $R_*$ at *larger* $R_*$ / higher $U_f$, indicating real nonlinear shock dissipation rather than pure $\Delta x/R_*^2$ numerical viscosity), attenuating $\int_0^5 K_{\mathrm{frac}}^2\,d\tau / (5 K_{\max,\mathrm{frac}}^2)$ to `0.528–0.735`. Across a `4.25×` span in $\int K_{\mathrm{frac}}^2\,d\tau$ ($1.80\times 10^{-4}$ to $7.64\times 10^{-4}$), the ratio $S_{\mathrm{post}}/\int K_{\mathrm{frac}}^2\,d\tau$ stays within `0.0609–0.0812` (mean `0.0699`, max deviation `16.15%`), directly confirming the time-integrated non-stationary scaling of [Caprini et al. (2024/2025)](https://arxiv.org/abs/2409.03651).
 
-## 4. Exact 1D Self-Similar Check and Wall-Width Resolution Bias
+## 4. Exact 1D Self-Similar Check, Cell-Size vs. Wall-Width Separation, and Plausible 3D Link
 
 For the bag EoS ($c_s^2 = 1/3$), $v_J(\alpha) = (c_s + \sqrt{\alpha^2 + 2\alpha/3})/(1+\alpha)$ equals `0.736093` ($\alpha=0.055$) and `0.756465` ($\alpha=0.075$). Thus $v_w = 0.54 < c_s = 0.577350$ is a **subsonic deflagration**, while $c_s < v_w = 0.65 < v_J$ is a **supersonic deflagration (hybrid)**. Exact RK4+shooting self-similar profiles (`verify.py`) match the [Espinosa et al. (2010)](https://arxiv.org/abs/1004.4187) fitting formula to `2.2%–4.1%` across all four grid points (`1.4%` at $v_w=0.40$, `2.4%` at detonation $v_w=0.90$):
 
@@ -73,9 +73,9 @@ For the bag EoS ($c_s^2 = 1/3$), $v_J(\alpha) = (c_s + \sqrt{\alpha^2 + 2\alpha/
 | `(0.075, 0.54)` | deflagration | 0.021683 | 0.28911 | 0.28215 | 0.1271 | 0.0687 | `3.4 / 2.6` | `0.763 / 0.677` |
 | `(0.075, 0.65)` | hybrid | 0.030543 | 0.40724 | 0.41653 | 0.0362 | 0.0235 | **`1.2 / 0.9`** | **`0.498 / 0.445`** |
 
-Crossing $c_s$ shrinks the shell width $\Delta_w$ by `4.1×` ($\alpha=0.055$) and `3.5×` ($\alpha=0.075$), pushing the compression shell ahead of the hybrid wall **below the smeared wall width $d_{\mathrm{wall}} = 1.0$ cell**. Running our exact 1D spherically symmetric FV twin `data/sph1d_fv.cpp.gz` ($d_{\mathrm{wall}}=1.0, \Delta t=0.25$) from $N_R=37$ to $N_R=800$ proves this quantitatively:
+Crossing $c_s$ shrinks the shell width $\Delta_w$ by `4.1×` ($\alpha=0.055$) and `3.5×` ($\alpha=0.075$), pushing the compression shell ahead of the hybrid wall down to **`0.70–1.17` cells** ($\le d_{\mathrm{wall}} = 1.0$ cell). Running our exact 1D spherically symmetric FV twin `data/sph1d_fv.cpp.gz` at fixed $d_{\mathrm{wall}}=1.0, \Delta x=1.0, \Delta t=0.25$ from $N_R=37$ to $N_R=800$ gives:
 
-| $N_R/d_{\mathrm{wall}}$ | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.54$) | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.65$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.055$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.075$) |
+| $N_R$ ($R/d_{\mathrm{wall}}$ at $d_{\mathrm{wall}}=1$) | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.54$) | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.65$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.055$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.075$) |
 |---:|---:|---:|---:|---:|
 | 37 (1D FV, $\approx N_b=135$) | +3.231 | +3.374 | **-0.165** | +0.074 |
 | 50 (1D FV, $\approx N_b=57$) | +3.109 | +3.300 | +0.288 | +0.608 |
@@ -87,7 +87,58 @@ Crossing $c_s$ shrinks the shell width $\Delta_w$ by `4.1×` ($\alpha=0.055$) an
 | 3D `PC-14511` ($K_{\max}^2$, $N_b=57/135$) | +3.017 / +3.094 | +3.155 / +3.239 | **-1.140 / -1.070** | **-0.909 / -0.827** |
 | 3D `PC-14511` ($S_{\mathrm{norm,tot}}$, $N_b=57/135$) | +3.116 / +3.182 | +3.127 / +3.203 | **-2.407 / -2.497** | **-2.389 / -2.461** |
 
-At $N_R=800$, `sph1d_fv` converges to `98.8%–99.6%` of exact $K_{1\mathrm{D}}$ in all four cases. At the production resolution $N_R = 37$–$50$, wall-width smearing both **reverses the sign** of $\partial\ln K^2/\partial\ln v_w$ (by `~3.8` in 1D FV, with another `~1.1–1.4` from 3D overlap/damping) and **inflates** $\partial\ln K^2/\partial\ln\alpha$ by `+0.3–+0.7` because higher $\alpha$ widens the shell and partially relieves the resolution penalty. Recovering continuum $v_w$-sensitivity to `<20%` requires $R_*/d_{\mathrm{wall}} \ge 200$ ($N \gtrsim 800\text{–}1000$ at $L/R_* \approx 4\text{–}5$).
+At $N_R=800$, `sph1d_fv` converges to `98.8%–99.6%` of exact $K_{1\mathrm{D}}$ in all four cases (vs. `48.0%–61.9%` at $N_R=37$–$50$ for $v_w=0.65$).
+
+### 4.1 Separating Cell Size ($R_*/\Delta x$) from Wall Width ($d_{\mathrm{wall}}/R_*$)
+
+Because every production run and the $d_{\mathrm{wall}}=1.0$ sweep above keep $d_{\mathrm{wall}} = \Delta x = 1.0$, they conflate cell size $\Delta x$ and wall width $d_{\mathrm{wall}}$. A decoupled `sph1d_fv.cpp` sweep (`sph1d_fv_decoupled` in `data/auxiliary_checks.json.gz`, verified by `verify.py`) separates the two ratios:
+
+**Fixed $R/d_{\mathrm{wall}} = 37$ ($d_{\mathrm{wall}}/R = 0.02703$), refining cells ($N_R = R/\Delta x$):**
+
+| $N_R$ | $d_{\mathrm{wall}}/\Delta x$ | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.055$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.075$) | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.54$) | $\partial\ln K^2/\partial\ln\alpha$ ($v_w=0.65$) |
+|---:|---:|---:|---:|---:|---:|
+| 37 | 1 | **-0.165** | +0.074 | +3.231 | +3.374 |
+| 74 | 2 | +0.869 | +1.132 | +3.063 | +3.220 |
+| 148 | 4 | +1.673 | +1.766 | +3.035 | +3.090 |
+| 296 | 8 | +1.961 | +2.013 | +3.023 | +3.053 |
+| 592 | 16 | **+2.083** | +2.123 | +3.021 | +3.044 |
+
+**Fixed $N_R = R/\Delta x = 37$, reducing wall width $d_{\mathrm{wall}}$ (plus $N_R = 50$ check):**
+
+| $N_R$ | $d_{\mathrm{wall}}/\Delta x$ | $d_{\mathrm{wall}}/R$ | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.055$) | $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.075$) |
+|---:|---:|---:|---:|---:|
+| 37 | 1.00 | 0.02703 | **-0.165** | +0.074 |
+| 37 | 0.50 | 0.01351 | -0.050 | +0.206 |
+| 37 | 0.25 | 0.00676 | -0.037 | +0.211 |
+| 37 | 0.10 | 0.00270 | **-0.046** | +0.184 |
+| 37 | 0.05 | 0.00135 | -0.042 | +0.176 |
+| 37 | 0.01 | 0.00027 | -0.010 | +0.210 |
+| 50 | 1.00 | 0.02000 | +0.288 | +0.608 |
+| 50 | 0.50 | 0.01000 | +0.464 | +0.791 |
+| 50 | 0.10 | 0.00200 | +0.467 | +0.777 |
+
+This cleanly separates two distinct effects in 1D FV:
+1. **Cell size ($R_*/\Delta x$) drives the sign reversal:** Refining cells at fixed $R/d_{\mathrm{wall}}=37$ moves $\partial\ln K^2/\partial\ln v_w$ ($\alpha=0.055$) from `-0.165` to `+1.673` ($N_R=148$) and `+2.083` ($N_R=592$), whereas shrinking $d_{\mathrm{wall}}$ at fixed $N_R=37$ leaves it negative (`-0.046` at $d_{\mathrm{wall}}=0.10$, `-0.010` at `0.01`). Once $d_{\mathrm{wall}}/\Delta x \le 0.5$, the `tanh` wall is already grid-sharp and finite-volume diffusion across the thin hybrid compression shell dominates.
+2. **Finite wall width ($d_{\mathrm{wall}}/R_*$) separately caps the continuum limit:** Even at $N_R=592$ ($R/d_{\mathrm{wall}}=37$), $\partial\ln K^2/\partial\ln v_w$ plateaus near `+2.083` (`-48.9%` below exact `+4.074`). On the full 2D `sph1d_fv` grid ($N_R \in \{100, 200, 400, 800\} \times d_{\mathrm{wall}}/R \in [0.00125, 0.027]$, relative error vs. exact `+4.074` / `+3.696`):
+
+| $N_R = R/\Delta x$ | $d_{\mathrm{wall}}/R = 0.00125$ | $0.0025$ | $0.005$ | $0.010$ | $0.015$ | $0.020$ | $0.027$ |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | `+2.156` (`-47.1%`) | `+2.161` (`-47.0%`) | `+2.121` (`-47.9%`) | `+1.931` (`-52.6%`) | `+1.755` (`-56.9%`) | `+1.573` (`-61.4%`) | `+1.308` (`-67.9%`) |
+| 200 | `+3.543` (`-13.0%`) | `+3.497` (`-14.2%`) | **`+3.342` (`-18.0%`)** | `+2.970` (`-27.1%`) | `+2.632` (`-35.4%`) | `+2.305` (`-43.4%`) | `+1.834` (`-55.0%`) |
+| 400 | `+4.012` (`-1.5%`) | `+3.915` (`-3.9%`) | `+3.697` (`-9.2%`) | **`+3.300` (`-19.0%`)** | `+2.930` (`-28.1%`) | `+2.564` (`-37.1%`) | `+2.031` (`-50.2%`) |
+| 800 | `+4.162` (`+2.2%`) | `+4.045` (`-0.7%`) | `+3.847` (`-5.6%`) | `+3.468` (`-14.9%`) | `+3.087` (`-24.2%`) | `+2.690` (`-34.0%`) | `+2.112` (`-48.1%`) |
+
+*(Table shows $\alpha=0.055$; at $\alpha=0.075$, `(200, 0.005)` gives `+3.164` (`-14.4%`), `(400, 0.010)` gives `+3.070` (`-16.9%`), `(800, 0.010)` gives `+3.177` (`-14.0%`), and `(800, 0.027)` gives `+2.148` (`-41.9%`).)*
+
+**Decoupled 1D FV criterion (replaces $R_*/d_{\mathrm{wall}} \ge 200$):** Recovering $\partial\ln K^2/\partial\ln v_w$ to `<20%` of exact 1D at both $\alpha=0.055$ and $0.075$ in `sph1d_fv` requires **both** $R_*/\Delta x \ge 200$ **and** $d_{\mathrm{wall}}/R_* \le 0.005$ (the single ratio $R_*/d_{\mathrm{wall}} \ge 200$ fails whenever $R_*/\Delta x = 100$ even at tiny $d_{\mathrm{wall}}/R = 0.00125$, or whenever $d_{\mathrm{wall}}/R = 0.020\text{–}0.027$ even at $N_R = 800$). Once $R_*/\Delta x \ge 400$, the wall-width requirement relaxes only slightly to $d_{\mathrm{wall}}/R_* \le 0.010$ (`-19.0%` at $N_R=400$, `-14.9%` at $N_R=800$; $0.015$ fails at `-24.2%` to `-28.1%`). At $L/R_* \approx 4\text{–}5$, $R_*/\Delta x \ge 200$ corresponds to $N \gtrsim 800\text{–}1000$ as a 1D-calibrated baseline (not yet validated as sufficient in 3D).
+
+### 4.2 Link Between 1D FV and 3D Runs (Plausible Explanation, Untested in 3D)
+
+Because no 3D mesh-refinement test has been run, the connection between `sph1d_fv` and the 3D `PC-14511` exponents is a **plausible explanation**, not a proven 3D attribution:
+- In `sph1d_fv` ($d_{\mathrm{wall}}=1.0$), $\partial\ln K^2/\partial\ln v_w$ is **negative only at $(N_R=37, \alpha=0.055)$** (`-0.165`), and slightly positive at $(37, 0.075)$ (`+0.074`), $(50, 0.055)$ (`+0.288`), and $(50, 0.075)$ (`+0.608`).
+- In 3D `PC-14511`, $\partial\ln K_{\max}^2/\partial\ln v_w$ is **negative at all four grid points**: `-1.140` (`a=0.055, N_b=57`), `-1.070` (`a=0.055, N_b=135`), `-0.909` (`a=0.075, N_b=57`), and `-0.827` (`a=0.075, N_b=135`).
+- The remaining gap (`3D K_max^2 - 1D FV`) is **`-0.90` to `-1.52`** (`-0.905` and `-0.901` comparing $N_b=135$ to $N_R=37$; `-1.428` and `-1.517` comparing $N_b=57$ to $N_R=50$). Potential contributors include bubble overlap, finite-box effects, 3D Cartesian grid effects, and nonlinear/numerical damping, none of which have been isolated by a test here.
+- On the $\alpha$ direction, 3D $\partial\ln K_{\max}^2/\partial\ln\alpha$ exceeds exact 1D by **`+0.17` to `+0.62`** (`1D FV` at $N_R=37\text{–}50$: `+0.27` to `+0.76`), consistent with higher $\alpha$ widening the shell and partially relieving cell-size suppression, though again not separately tested in 3D.
 
 ## 5. Exact Structural Nullspace and Spectral-Sensitivity Jacobian
 
@@ -95,28 +146,42 @@ At $N_R=800$, `sph1d_fv` converges to `98.8%–99.6%` of exact $K_{1\mathrm{D}}$
 $$A = \begin{pmatrix} 1 & -1 & 0 & 0 \\ 0 & 1 & 2 & 0 \end{pmatrix}$$
 (omitting the $v_w$-dependent prefactors, which cannot reduce nullity). $A^T A$ has exact rank `2` (eigenvalues `5.3028, 1.6972, 0, 0`), yielding a **2D exact nullspace** unless spectral shape or multiple breaks are resolved.
 
-**Empirical 3D spectral Jacobian:** Interpolating $\ln S_{\mathrm{norm}}(kR_*)$ onto 40 log-spaced points on common overlap bands $[1.8, k_{\max}]$, we compute the $2^3$ factorial main effects for $\theta = (\ln\alpha, \ln v_w, \ln R_*^{-1})$ and the duration derivative $\ln(\tau/R_*)$ from `gw_history` between $\tau/R_*=4$ and $5$ (two-way interaction RMS stays small: `0.0074–0.0797` in $\ln S$):
+**Empirical 3D spectral Jacobian (single seed per $N_b$):** Interpolating $\ln S_{\mathrm{norm}}(kR_*)$ onto 40 log-spaced points on common overlap bands $[1.8, k_{\max}]$, we compute the $2^3$ factorial main effects for $\theta = (\ln\alpha, \ln v_w, \ln R_*^{-1})$ and the duration derivative $\ln(\tau/R_*)$ from `gw_history` between $\tau/R_*=4$ and $5$ (two-way interaction RMS stays `0.0074–0.0797` in $\ln S$). Crucially, resampling onto 40 points does **not** add independent $k$-shell degrees of freedom, and **one seed per $N_b$ (`seed = 14511`) provides no sample-variance estimate**. Moreover, the low-$k$ band $kR_* \in [1.8, 10]$ is **not resolved for the $v_w$ direction**, because it uses the $v_w = 0.65$ runs flagged as under-resolved in Section 4:
 
-| Band $[1.8, k_{\max}]$ | Max $k d_{\mathrm{wall}}$ ($N_b=135$) | Shape std $(\alpha, v_w, R_*^{-1}, \tau/R_*)$ | `cos_shape` $(\alpha, \tau/R_*)$ | `cos_shape` $(v_w, R_*^{-1})$ | `cond_unit` (shape) | Softest shape singular vector |
-|---|---:|---|---:|---:|---:|---|
-| `[1.8, 10]` (resolved) | 0.267 | `(0.134, 0.200, 0.349, 0.340)` | **+0.9629** | **-0.0625** | 9.51 | `[+0.737, -0.006, -0.124, -0.664]` |
-| `[1.8, 15]` | 0.401 | `(0.197, 0.398, 0.442, 0.412)` | +0.9656 | -0.6289 | 12.55 | `[+0.753, +0.108, -0.071, -0.645]` |
-| `[1.8, 20]` | 0.534 | `(0.224, 0.878, 0.537, 0.445)` | +0.9720 | -0.7797 | 14.06 | `[+0.764, +0.083, -0.096, -0.632]` |
-| `[1.8, 30]` | 0.802 | `(0.237, 2.184, 0.909, 0.473)` | +0.9759 | -0.9327 | 12.17 | `[+0.715, -0.131, -0.175, -0.664]` |
-| `[1.8, 40]` (UV-damped) | 1.069 | `(0.227, 3.558, 1.400, 0.482)` | +0.9364 | **-0.9745** | 12.76 | `[+0.085, -0.680, -0.728, +0.009]` |
+| Band $[1.8, k_{\max}]$ | Shells ($N_b=57 / 135$) | Max $k d_{\mathrm{wall}}$ ($N_b=135$) | Shape std $(\alpha, v_w, R_*^{-1}, \tau/R_*)$ | Avg `cos_shape` $(\alpha, \tau/R_*)$ | Avg `cos_shape` $(v_w, R_*^{-1})$ | `cond_unit` (shape) | Softest shape singular vector |
+|---|---:|---:|---|---:|---:|---:|---|
+| `[1.8, 10]` (low-$k$, *not* $v_w$-resolved) | `5 / 7` | 0.267 | `(0.134, 0.200, 0.349, 0.340)` | **+0.9629** | **-0.0625** | 9.51 | `[+0.737, -0.006, -0.124, -0.664]` |
+| `[1.8, 15]` | `8 / 11` | 0.401 | `(0.197, 0.398, 0.442, 0.412)` | +0.9656 | -0.6289 | 12.55 | `[+0.753, +0.108, -0.071, -0.645]` |
+| `[1.8, 20]` | `11 / 15` | 0.534 | `(0.224, 0.878, 0.537, 0.445)` | +0.9720 | -0.7797 | 14.06 | `[+0.764, +0.083, -0.096, -0.632]` |
+| `[1.8, 30]` | `17 / 23` | 0.802 | `(0.237, 2.184, 0.909, 0.473)` | +0.9759 | -0.9327 | 12.17 | `[+0.715, -0.131, -0.175, -0.664]` |
+| `[1.8, 40]` (UV-damped) | `23 / 31` | 1.069 | `(0.227, 3.558, 1.400, 0.482)` | +0.9364 | **-0.9745** | 12.76 | `[+0.085, -0.680, -0.728, +0.009]` |
 
-- **Resolved-band degeneracy:** On $[1.8, 10]$, $\alpha$ is almost pure amplitude scaling (`mean = +3.259`, `shape std = 0.134`), yet its residual shape distortion (reddening from faster nonlinear decay at higher $U_f$) is **`+0.9629` collinear** with duration $\tau/R_*$ (`mean = +0.997`, `shape std = 0.340`). Even in full (amplitude+shape) space on $[1.8, 10]$, `cos_FULL(alpha, tau/R*) = +0.9585` (`cond_unit = 43.77`, or `50.31` with $R_*^2$ retained), while `cos_FULL(alpha, vw) = -0.9960` is strongly influenced by the resolution-biased negative `vw` amplitude derivative.
-- **Spurious UV $(v_w, R_*^{-1})$ anti-correlation:** Pointwise, $\partial\ln S_{\mathrm{norm}}/\partial\ln R_*^{-1}$ stays near zero for $kR_*\in[2, 10]$ (`+0.47, +0.04, +0.72, -0.17, -0.02`, confirming scale invariance), then plunges monotonically across $kR_* = 15, 20, 30, 40, 60$ (`-0.91, -1.18, -2.83, -4.94, -8.27`) as $k d_{\mathrm{wall}}$ approaches $1.6$ in $N_b=135$. Simultaneously, the thinner hybrid shell drives $\partial\ln S_{\mathrm{norm}}/\partial\ln v_w$ from `-3.12` ($kR_*=5$) to `+10.03` ($kR_*=40$) and `+15.13` ($kR_*=60$). Thus the `-0.9745` anti-correlation and the rotation of the softest singular vector onto $(v_w, R_*^{-1})$ on $[1.8, 40]$ are **lattice-cutoff confounds**, not physical parameter degeneracies.
+**Per-corner cosines on $kR_* \in [1.8, 10]$** (`5` independent shells `b=2..6` for $N_b=57$, bracketing `b=1..7` in interpolation; `7` independent shells `b=2..8` for $N_b=135$, bracketing `b=1..9`):
+
+| Corner / Pairing | `cos_shape` (40-pt interp on `[1.8, 10]`) | Native shell centers (no interp) |
+|---|---:|---:|
+| $(\alpha, \tau/R_*)$ at $(v_w=0.54, N_b=57)$ (`0->4`) | **`+0.5535`** | `+0.9917` (5 shells) |
+| $(\alpha, \tau/R_*)$ at $(v_w=0.54, N_b=135)$ (`1->5`) | **`+0.8796`** | `+0.8725` (7 shells) |
+| $(\alpha, \tau/R_*)$ at $(v_w=0.65, N_b=57)$ (`2->6`) | **`+0.7598`** | `+0.9939` (5 shells) |
+| $(\alpha, \tau/R_*)$ at $(v_w=0.65, N_b=135)$ (`3->7`) | **`+0.9318`** | `+0.8890` (7 shells) |
+
+| $(v_w, R_*^{-1})$ pairing on `[1.8, 10]` | `vw` step at $N_b=57$ | `vw` step at $N_b=135$ |
+|---|---:|---:|
+| $\alpha=0.055$, vs. $1/R_*$ at $v_w=0.54$ / $v_w=0.65$ / global | **`+0.5249` / `+0.1218` / `+0.4059`** | **`-0.5912` / `-0.4628` / `-0.5492`** |
+| $\alpha=0.075$, vs. $1/R_*$ at $v_w=0.54$ / $v_w=0.65$ / global | **`+0.4609` / `+0.0917` / `+0.2998`** | **`-0.6356` / `-0.5337` / `-0.6189`** |
+
+- **Limited low-$k$ conclusions on $[1.8, 10]$:** With only `5`–`7` independent $k$ shells, the band-averaged `cos_shape(alpha, tau/R*) = +0.9629` hides substantial corner-to-corner spread (`0.5535–0.9318` on the 40-pt grid; at $N_b=57$, interpolating into the fundamental box mode `b=1` at $kR_*=1.633$, where $\partial\ln S/\partial\ln(\tau/R_*)$ drops to `-0.045`, pulls the 40-pt cosines down from `+0.992/+0.994` on native interior shells). The data are therefore only *suggestive* of partial $(\alpha, \tau/R_*)$ shape similarity (in full amplitude+shape space, `cos_FULL = +0.9585`, `cond_unit = 43.77`, or `50.31` with $R_*^2$ retained; `cos_FULL(alpha, vw) = -0.9960` is strongly influenced by the negative $v_w$ amplitude derivative). For $(v_w, R_*^{-1})$, the cosine flips sign between $N_b=57$ (positive: `+0.09` to `+0.52`) and $N_b=135$ (negative: `-0.64` to `-0.46`), so the averaged `-0.0625` reflects cancellation across the two box/realization sizes rather than established orthogonality. Because $v_w=0.65$ is flagged as under-resolved in Section 4 and there is only one seed per $N_b$, no converged $v_w$-direction Fisher conclusion is claimed from $[1.8, 10]$.
+- **Spurious UV $(v_w, R_*^{-1})$ anti-correlation on $[1.8, 40]$:** Pointwise, $\partial\ln S_{\mathrm{norm}}/\partial\ln R_*^{-1}$ fluctuates near zero for $kR_*\in[2, 10]$ (`+0.47, +0.04, +0.72, -0.17, -0.02`), then plunges monotonically across $kR_* = 15, 20, 30, 40, 60$ (`-0.91, -1.18, -2.83, -4.94, -8.27`) as $k d_{\mathrm{wall}}$ approaches $1.6$ in $N_b=135$. Simultaneously, the thinner hybrid shell drives $\partial\ln S_{\mathrm{norm}}/\partial\ln v_w$ from `-3.12` ($kR_*=5$) to `+10.03` ($kR_*=40$) and `+15.13` ($kR_*=60$). Across all corner pairings on $[1.8, 40]$ (`23`/`31` shells), `cos_shape(v_w, 1/R*)` stays consistently negative (`-0.9526` to `-0.9817`; averaged `-0.9745`), indicating that the rotation of the softest singular vector onto $(v_w, R_*^{-1})$ on $[1.8, 40]$ is a **lattice-cutoff confound** rather than a physical parameter degeneracy (still subject to the single-seed-per-$N_b$ caveat).
 
 ## 6. Literature Comparison (Verified References Only)
 
 - **[Hindmarsh, Huber, Rummukainen & Weir (2017), PRD 96, 103520, arXiv:1704.05871](https://arxiv.org/abs/1704.05871):** Established the two-scale acoustic spectrum (bubble separation $R_*$ and sound-shell thickness $\Delta_w R_*$), showing steeper high-$k$ falloff for deflagrations vs. $k^{-3}$ for detonations. Our runs qualitatively confirm strong $v_w$-driven UV flattening crossing from deflagration ($v_w=0.54$, slope `-3.28` to `-4.07` on $kR_*\in[12,30]$) to hybrid ($v_w=0.65$, `-1.75` to `-2.47`).
 - **[Hindmarsh & Hijazi (2019), JCAP 12 (2019) 062, arXiv:1909.10040](https://arxiv.org/abs/1909.10040) & [Caprini et al. (2020), JCAP 03 (2020) 024, arXiv:1910.13125](https://arxiv.org/abs/1910.13125):** Sound-shell double-broken-power-law templates tying break frequencies to $R_*$ and $\Delta_w R_*$.
-- **[Gowling & Hindmarsh (2021), arXiv:2106.05984](https://arxiv.org/abs/2106.05984):** LISA Fisher-matrix analysis of the double-broken-power-law sound-shell spectrum finding $v_w$ is the best-constrained shape parameter while thermodynamic parameters are strongly degenerate. Our 3D runs corroborate the dominant shape leverage of $v_w$ (`shape std` rises `18×` from `[1.8,10]` to `[1.8,40]` while $\alpha$ stays near `0.13–0.24`), but warn that extracting $v_w$ Fisher forecasts from coarsely resolved Higgsless lattices ($R_*/d_{\mathrm{wall}} \le 50$) reverses the amplitude sensitivity sign.
+- **[Gowling & Hindmarsh (2021), arXiv:2106.05984](https://arxiv.org/abs/2106.05984):** LISA Fisher-matrix analysis of the double-broken-power-law sound-shell spectrum finding $v_w$ is the best-constrained shape parameter while thermodynamic parameters are strongly degenerate. Our 3D runs qualitatively mirror the strong $v_w$ shape variation in the UV (`shape std` rises `18×` from `[1.8,10]` to `[1.8,40]` while $\alpha$ stays near `0.13–0.24`), but caution that extracting $v_w$ Fisher forecasts from coarsely resolved Higgsless lattices ($R_*/\Delta x \le 50$, $d_{\mathrm{wall}}/R_* \ge 0.020$) faces both severe cell-size bias (plausibly linked to the reversed 3D amplitude sign) and UV cutoff confounds.
 - **[Espinosa, Konstandin, No & Servant (2010), JCAP 06 (2010) 028, arXiv:1004.4187](https://arxiv.org/abs/1004.4187) & [Giese, Konstandin & van de Vis (2020), arXiv:2004.06995](https://arxiv.org/abs/2004.06995):** Exact bag-EoS self-similar hydrodynamic energy budgets validating our RK4+shooting solver (`1.4%–4.1%` agreement with the 2010 fit) and clarifying why $\alpha_{\bar\theta}=\alpha$ here.
 - **[Ellis, Lewicki & No (2020), JCAP 07 (2020) 050, arXiv:2003.07360](https://arxiv.org/abs/2003.07360) & [Caprini et al. (2024/2025), JHEP 07 (2025) 217, arXiv:2409.03651](https://arxiv.org/abs/2409.03651):** Finite acoustic-source lifetime and non-stationary $\Omega_{\mathrm{GW}} \propto \int K^2\,dt$ scaling, directly matched by our `S_post / intK2 = 0.0699 ± 16.1%` check and $\tau_{\mathrm{decay}}/\tau_{\mathrm{sh}} = 0.76\text{–}1.27$.
 - **[Caprini et al. (2024), JCAP 10 (2024) 020, arXiv:2403.03723](https://arxiv.org/abs/2403.03723) & [Biekötter, Dashko & Radchenko (2026), arXiv:2611.25036](https://arxiv.org/abs/2611.25036):** LISA reconstruction pipeline with foregrounds/turbulence breaks and simulation-based inference of $v_w$-$\alpha$-$\beta$-$T_*$ degeneracies, defining the full observational context beyond our source-only grid.
 
 ## 7. Remaining Open Questions and Limitations
 
-This partial result does **not** include: (i) LISA instrument noise, Galactic/extragalactic foregrounds, or Bayesian posteriors; (ii) $H_* > 0$, evolving $v_w$, non-bag EoS, or strong/turbulent transitions where `TT` exceeds $10^{-5}$; (iii) multiple random seeds to quantify sample variance between $N_b=57$ and $N_b=135$; or (iv) 3D production runs at $R_*/d_{\mathrm{wall}} \ge 200$ ($N \ge 800^3$) required to remove the hybrid-wall resolution bias.
+This partial result does **not** include: (i) LISA instrument noise, Galactic/extragalactic foregrounds, or Bayesian posteriors; (ii) $H_* > 0$, evolving $v_w$, non-bag EoS, or strong/turbulent transitions where `TT` exceeds $10^{-5}$; (iii) multiple random seeds per $N_b$ to quantify sample variance (and decouple realization variance from $1/R_*$); or (iv) 3D mesh-refinement tests at $R_*/\Delta x \ge 200$ and $d_{\mathrm{wall}}/R_* \le 0.005$ ($N \ge 800^3$ at $L/R_* \approx 4\text{–}5$) needed to verify whether the 1D FV cell-size/wall-width baseline removes the 3D hybrid-branch reversal and isolates the remaining `-0.90` to `-1.52` 3D–1D offset.
